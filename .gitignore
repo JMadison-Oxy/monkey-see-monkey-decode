@@ -15,3 +15,15 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# LaTeX build files
+*.aux
+*.log
+*.bbl
+*.bcf
+*.blg
+*.out
+*.run.xml
+*.synctex.gz
+*.fls
+*.fdb_latexmk
