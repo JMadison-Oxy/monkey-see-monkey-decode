@@ -1,0 +1,17 @@
+# Raw data is not redistributed (see data/README.md)
+data/*
+!data/README.md
+
+# Caches rebuilt by load_data.py
+results/pop_*.npz
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
