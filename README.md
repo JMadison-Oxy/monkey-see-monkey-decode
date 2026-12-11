@@ -185,6 +185,10 @@ information loss: The coding of facial identity, head pose, and non-face
 information in the macaque face patch system. *Journal of Neuroscience*,
 35(18), 7069–7081.
 
+## AI assistance
+
+This code was written with the help of Claude (Anthropic), an AI assistant. Claude helped write, refactor and debug the scripts, and check that a fresh run reproduces every number in the paper. All design decisions and results were reviewed by the author.
+
 ## License
 
 Code: MIT (see `LICENSE`). The dataset is not covered by this license and is
