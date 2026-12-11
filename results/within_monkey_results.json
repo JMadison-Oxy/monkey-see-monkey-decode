@@ -1,0 +1,138 @@
+{
+  "bert_am": {
+    "n_sites": 134,
+    "n_stimuli": 200,
+    "n_identities": 25,
+    "n_orientations": 8,
+    "leave_one_orientation_out": {
+      "mean_svm": 0.86,
+      "mean_mlp": 0.12,
+      "chance": 0.04,
+      "per_orientation": [
+        {
+          "orientation": "back",
+          "svm": 0.36,
+          "mlp": 0.08,
+          "n_test": 25
+        },
+        {
+          "orientation": "down",
+          "svm": 0.92,
+          "mlp": 0.12,
+          "n_test": 25
+        },
+        {
+          "orientation": "front",
+          "svm": 0.96,
+          "mlp": 0.12,
+          "n_test": 25
+        },
+        {
+          "orientation": "left 3/4",
+          "svm": 0.92,
+          "mlp": 0.08,
+          "n_test": 25
+        },
+        {
+          "orientation": "left profile",
+          "svm": 0.84,
+          "mlp": 0.04,
+          "n_test": 25
+        },
+        {
+          "orientation": "right 3/4",
+          "svm": 1.0,
+          "mlp": 0.2,
+          "n_test": 25
+        },
+        {
+          "orientation": "right profile",
+          "svm": 0.96,
+          "mlp": 0.16,
+          "n_test": 25
+        },
+        {
+          "orientation": "up",
+          "svm": 0.92,
+          "mlp": 0.16,
+          "n_test": 25
+        }
+      ]
+    },
+    "view_generalization": {
+      "svm": 0.616,
+      "mlp": 0.096,
+      "chance": 0.04,
+      "n_train": 75,
+      "n_test": 125
+    }
+  },
+  "lupo_am": {
+    "n_sites": 59,
+    "n_stimuli": 200,
+    "n_identities": 25,
+    "n_orientations": 8,
+    "leave_one_orientation_out": {
+      "mean_svm": 0.6,
+      "mean_mlp": 0.045,
+      "chance": 0.04,
+      "per_orientation": [
+        {
+          "orientation": "back",
+          "svm": 0.04,
+          "mlp": 0.04,
+          "n_test": 25
+        },
+        {
+          "orientation": "down",
+          "svm": 0.48,
+          "mlp": 0.04,
+          "n_test": 25
+        },
+        {
+          "orientation": "front",
+          "svm": 0.72,
+          "mlp": 0.04,
+          "n_test": 25
+        },
+        {
+          "orientation": "left 3/4",
+          "svm": 0.84,
+          "mlp": 0.12,
+          "n_test": 25
+        },
+        {
+          "orientation": "left profile",
+          "svm": 0.72,
+          "mlp": 0.04,
+          "n_test": 25
+        },
+        {
+          "orientation": "right 3/4",
+          "svm": 0.76,
+          "mlp": 0.08,
+          "n_test": 25
+        },
+        {
+          "orientation": "right profile",
+          "svm": 0.68,
+          "mlp": 0.0,
+          "n_test": 25
+        },
+        {
+          "orientation": "up",
+          "svm": 0.56,
+          "mlp": 0.0,
+          "n_test": 25
+        }
+      ]
+    },
+    "view_generalization": {
+      "svm": 0.48,
+      "mlp": 0.032,
+      "chance": 0.04,
+      "n_train": 75,
+      "n_test": 125
+    }
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "chance": {
+    "identity": 0.04,
+    "orientation": 0.14285714285714285
+  },
+  "strict": {
+    "bert_to_lupo": {
+      "identity": 0.5085714285714286,
+      "orientation": 0.5142857142857142
+    },
+    "lupo_to_bert": {
+      "identity": 0.5714285714285714,
+      "orientation": 0.5771428571428572
+    },
+    "within_bert": {
+      "identity": 0.84,
+      "orientation": 0.7714285714285715
+    },
+    "within_lupo": {
+      "identity": 0.7428571428571429,
+      "orientation": 0.6228571428571429
+    }
+  },
+  "permutation": {
+    "bert_to_lupo_identity": {
+      "acc": 0.5085714285714286,
+      "p": 0.000999000999000999,
+      "null_mean": 0.04042857142857143,
+      "null_max": 0.09142857142857143
+    },
+    "lupo_to_bert_identity": {
+      "acc": 0.5714285714285714,
+      "p": 0.000999000999000999,
+      "null_mean": 0.040011428571428566,
+      "null_max": 0.08
+    },
+    "bert_to_lupo_orientation": {
+      "acc": 0.5142857142857142,
+      "p": 0.000999000999000999,
+      "null_mean": 0.1419257142857143,
+      "null_max": 0.22857142857142856
+    },
+    "lupo_to_bert_orientation": {
+      "acc": 0.5771428571428572,
+      "p": 0.000999000999000999,
+      "null_mean": 0.14152571428571428,
+      "null_max": 0.21714285714285714
+    }
+  },
+  "bootstrap_59": {
+    "n_iterations": 100,
+    "b59_to_lupo": {
+      "identity": {
+        "mean": 0.4453714285714287,
+        "sd": 0.034897587776994865,
+        "ci95": [
+          0.37985714285714284,
+          0.5058571428571428
+        ]
+      },
+      "orientation": {
+        "mean": 0.4579428571428572,
+        "sd": 0.05061592876652526,
+        "ci95": [
+          0.3627142857142857,
+          0.5371428571428571
+        ]
+      }
+    },
+    "lupo_to_b59": {
+      "identity": {
+        "mean": 0.43325714285714284,
+        "sd": 0.04600181007973757,
+        "ci95": [
+          0.34285714285714286,
+          0.5205714285714284
+        ]
+      },
+      "orientation": {
+        "mean": 0.5384571428571429,
+        "sd": 0.03597600107100878,
+        "ci95": [
+          0.46285714285714286,
+          0.5942857142857143
+        ]
+      }
+    }
+  },
+  "controls": {
+    "bert_to_lupo": {
+      "diagonal_masked_identity": 0.265,
+      "diagonal_masked_orientation": 0.35428571428571426
+    },
+    "lupo_to_bert": {
+      "diagonal_masked_identity": 0.26,
+      "diagonal_masked_orientation": 0.5028571428571429
+    },
+    "scramble_null_bert_to_lupo_identity": {
+      "n_scrambles": 200,
+      "mean": 0.15245,
+      "max": 0.23
+    }
+  }
+}
