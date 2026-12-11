@@ -1,0 +1,438 @@
+\documentclass[10pt,twocolumn]{article}
+
+% use the oxycomps style file
+\usepackage{oxycomps}
+\usepackage{multirow}
+% Suppress harmless "Underfull \hbox" reports (loosely spaced lines in narrow columns)
+\hbadness=10000
+
+% usage: \fixme[comments describing issue]{text to be fixed}
+% define \fixme as not doing anything special
+\newcommand{\fixme}[2][]{#2}
+% overwrite it so it shows up as red
+\renewcommand{\fixme}[2][]{\textcolor{red}{#2}}
+% overwrite it again so related text shows as footnotes
+%\renewcommand{\fixme}[2][]{\textcolor{red}{#2\footnote{#1}}}
+
+% read references.bib for the bibtex data
+\bibliography{references}
+
+% include metadata in the generated pdf file
+\pdfinfo{
+    /Title (Monkey See, Monkey Decode: A Simple Model of Shared Face Codes Across Macaque Brains)
+    /Author (James Madison)
+}
+
+% set the title and author information
+\title{Monkey See, Monkey Decode: \\ A Simple Model of Shared Face Codes Across Macaque Brains}
+\author{James Madison}
+\affiliation{Occidental College}
+\email{jmadison@oxy.edu}
+
+\newcommand{\BtoL}{Bert$\rightarrow$Lupo}
+\newcommand{\LtoB}{Lupo$\rightarrow$Bert}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract} Neurons in the anterior medial (AM) face patch of the macaque brain respond to who a face belongs to (identity), largely regardless of the angle it is seen from. Studies of this region often pool neurons from several animals into one dataset, which supposes that different monkeys encode faces the same way. This project tests that assumption directly, using a deliberately simple model in the spirit of George Box's oft-quoted observation that ``all models are wrong, but some are useful'' \cite[p.~424]{Box1987}. Using public single-neuron recordings from two macaques (134 AM neurons from one, 59 from the other) viewing the same 200 human face images \cite{Freiwald2010}, I convert each animal's neural population responses into a representational dissimilarity matrix (RDM), a $200\times200$ description of which faces the population treats as similar. Because both RDMs live in the same stimulus space, a support vector machine (SVM) trained on one monkey can be tested on the other without retraining. Transfer succeeds in both directions: 66.5--70.5\% accuracy on 25-way face identity (chance 4\%) and 62.9--70.9\% on 7-way head orientation (chance 14.3\%). Testing the model's own assumptions uncovered a positional shortcut in the RDM features. Under a stricter test that removes it, transfer remains 51--57\% for identity and 51--58\% for orientation (all $p<0.001$). Notably, just $\sim$50 neurons recover 80\% of the full-population identity accuracy, offering a practical benchmark for future experiments. These results support the idea that representational geometry in AM is substantially shared across individuals. I explore what this simple model gets wrong, why it remains useful, and how such approaches can help reduce and refine, though not yet replace, animal experiments.
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+In 1976 the statistician George Box warned that ``since all models are wrong the scientist must be alert to what is importantly wrong'' \cite{Box1976}, and he later summarized the idea with Norman Draper: ``Essentially, all models are wrong, but some are useful'' \cite[p.~424]{Box1987}. The phrase has become a guiding idea in a number of fields (statistics, data science, physics, software engineering), including biology, where every model leaves out most of the living system it describes. The Hodgkin--Huxley equations, for instance, reduce a neuron's membrane to a handful of idealized currents \cite{Hodgkin1952}. They miss many biological details, yet they have guided experiments for seventy years.
+
+Today, models also help us decide which animal experiments are truly necessary. The ``Three Rs'' of humane research ask scientists to \emph{Replace} animals where possible, \emph{Reduce} the number used, and \emph{Refine} procedures to minimize harm \cite{Russell1959}. In systems neuroscience, models trained on existing recordings increasingly simulate and guide new experiments before additional animals are involved (Section~\ref{sec:models-partners}). Every one of these models is built from biological data, and every one of them is wrong in ways that both do and do not matter. The practical question is whether they are useful enough to constructively influence how we design and run experiments.
+
+I explore this question through a focused model of the primate face-processing network. Recognizing a familiar face takes a fraction of a second, even when it is turned, dimly lit, or partially hidden. In macaques, this feat relies on a dedicated network of \emph{face patches} in the inferior temporal (IT) cortex \cite{Tsao2006,Conway2018}. At the top of this hierarchy sits the anterior medial face patch (AM), where neurons respond to a specific face across nearly all viewing angles, giving the population a largely view-invariant code for \emph{identity} \cite{Freiwald2010}.
+
+A basic question about any such representation is whether it is \emph{individual} or \emph{shared}. Each monkey has its own neurons, wiring, and visual experience. Every animal might build a private face code that does the same job but is organized differently. Or the code's \emph{geometry} might be common across animals even though the individual neurons differ. The answer matters for modeling and for animal use. If the geometry is shared, then a model built from one animal's recordings carries useful information about another animal's brain. That is the premise behind the pooling of neurons across animals and reusing published datasets.
+
+This project asks a concrete version of that question:
+
+\begin{quote}
+\emph{Can a classifier trained only on one monkey's AM responses identify the face, and the head orientation, that a different monkey is looking at, with zero retraining?}
+\end{quote}
+
+The question is more challenging than it may first appear. The two monkeys in the public dataset have different numbers of recorded neurons (134 and 59), and no neuron in one animal corresponds to any neuron in the other. A model that takes a 134-dimensional input cannot be applied to a 59-dimensional one. The core technical move of this project is to change what the model sees. Instead of raw firing rates, each stimulus is described by how differently the population responds to it compared with every other stimulus. This representation, the RDM, has the same shape for both animals.
+
+From a computer science point of view, the project is a problem in \emph{transfer learning} under an unusual constraint: training and test data come from different ``sensors'' (two brains) with no shared feature coordinates. It draws on machine learning, statistics, and data engineering. Throughout, I treat the whole pipeline as a model in Box's sense. It discards spike timing, trial-to-trial variability, and nearly everything about individual neurons, so the paper asks both whether it works and how it is wrong. Checking that turned up a methodological pitfall, a form of data leakage specific to RDM features, which I parse and correct in Section~\ref{sec:results}.
+
+The contributions of this project are:
+\begin{enumerate}
+    \item A reproducible pipeline that converts raw single-unit spike rasters from the Freiwald--Tsao face-views dataset into per-monkey population matrices and RDMs.
+    \item A within-monkey baseline for view-invariant identity decoding, including an early comparison with a multilayer perceptron (MLP) that showed the SVM was the better fit for a dataset this small.
+    \item A zero-shot cross-monkey decoder, evaluated in both directions, for both identity and head orientation, with permutation tests.
+    \item A leakage analysis of RDM-row features and a stricter cross-view, cross-monkey evaluation that removes the leak.
+    \item Neuron-dropping and subsampling analyses that separate the effect of population size from the effect of the individual animal and can help guide the planning of future recordings.
+    \item An assessment of what this model gets wrong, and why it is still useful.
+\end{enumerate}
+
+\subsection{Project History}
+
+This project began as an attempt to build a Fungal Computer Interface: an open-source system that would record bio-electric signals from living oyster-mushroom mycelium and classify which environmental stimulus the fungus had received \cite{Mycosoft2024,Adamatzky2018}. Midway through the semester it became clear that the fungal recordings could not produce a usable dataset in the time available. I re-scoped the project to an existing, well-characterized bio-electric dataset that poses the same computational problem: labeling the stimulus from a recorded biological signal. The classifiers (SVM and MLP), the metrics (accuracy against chance, significance testing), and the emphasis on open, reproducible code carried over directly.
+
+% =====================================================================
+\section{Technical Background}
+\label{sec:background}
+
+This section introduces the modeling and neuroscience ideas needed to follow the methods, assuming familiarity with basic machine learning.
+
+\subsection{What Is a Model in Neuroscience?}
+
+A \emph{model} is a simplified representation of a system that can be used to explain, predict, or reason about it. In neuroscience, there are three main types. \emph{Mechanistic} models capture the underlying physics or biology, much like the Hodgkin--Huxley equations do for the action potential \cite{Hodgkin1952}. \emph{Goal-driven} models take a different approach: researchers train networks to solve a behavioral task, like recognizing objects, and then compare the model's internal activity to neural recordings \cite{Yamins2016}. Finally, \emph{statistical} models focus purely on capturing patterns and relationships in data without any claims to reflect actual biological mechanisms.
+
+Statistical models of neural data generally run in two directions: an \emph{encoding} model predicts neural responses from a stimulus, while a \emph{decoding} model does the reverse, predicting the stimulus from neural activity. The classifiers in this project are decoding models. A useful way to see where they fit conceptually is Marr's three levels of explanation \cite{Marr1982}: the \emph{computational} level (what problem is being solved), the \emph{algorithmic} level (what representation and procedure solve it), and the \emph{implementation} level (how neurons physically carry it out). A decoder speaks to the representational side of the algorithmic level. For instance, if a classifier can read face identity from a neural population, it tells us that the population carries identity information in a format a simple readout can use. Crucially, however, the decoder says nothing about how the brain actually reads that information out. Keeping this limitation in mind is part of staying ``alert to what is importantly wrong'' \cite{Box1976}.
+
+\subsection{Neurons, Spikes, and Population Codes}
+
+Neurons communicate with brief electrical pulses called \emph{action potentials} or \emph{spikes}. In single-unit electrophysiology, researchers lower a fine electrode into the brain to record these spikes from an individual neuron while an animal views images \cite{Freiwald2010SOM}. Each recording is stored as a \emph{raster}: for every trial (a single presentation of an image), a binary sequence is recorded with millisecond resolution, where 1 indicates that the neuron spiked during that millisecond.
+
+A neuron's response to an image is typically summarized as its \emph{firing rate}, the number of spikes fired within a set time window after the image appears. Specifically, if neuron $n$ is shown stimulus $s$ across $T_{s,n}$ trials and $x_{t,k}$ denotes the raster value on trial $t$ at millisecond $k$, the mean spike count in the window $[a, b)$ is given by
+\begin{equation}
+r_{s,n} = \frac{1}{T_{s,n}} \sum_{t=1}^{T_{s,n}} \sum_{k=a}^{b-1} x_{t,k}.
+\label{eq:rate}
+\end{equation}
+Stacking these values across stimuli and neurons gives a \emph{population matrix} $R \in \mathbb{R}^{S \times N}$ with one row per stimulus and one column per neuron. Each row $s$ forms a \emph{population vector}—a point in N-dimensional space that captures how the entire recorded population responded to stimulus $s$. This framework reflects the principle of \emph{population coding}, the idea that information is carried by the collective activity pattern across many neurons, rather than by any single cell alone \cite{Poon2013}.
+
+\subsection{The Macaque Face Patch System}
+
+Functional MRI shows six face-selective patches along the macaque temporal lobe \cite{Freiwald2010}. \textcite{Tsao2006} recorded from one of them and found that 97\% of its visually responsive cells were face-selective. \textcite{Freiwald2010} recorded from four of these patches and found a processing hierarchy. Neurons in the two middle patches, middle lateral (ML) and middle fundus (MF), are \emph{view-specific}: they respond to a face only from certain angles. Neurons in the anterior lateral face patch (AL) respond mirror-symmetrically (for example, to both left and right profiles). Neurons in AM achieve \emph{almost} full view invariance, responding to particular individuals across every head orientation except the back of the head. In the AM population similarity matrix, this appears as ``paradiagonal stripes'': the response to person 7 in profile is more similar to person 7 looking up than to person 12 in profile \cite{Freiwald2010}.
+
+\subsection{Classification and Support Vector Machines}
+
+Classifier accuracy here is always compared against \emph{chance}, $1/K$ for $K$ balanced classes. The main classifier is a \emph{support vector machine} (SVM) \cite{Cortes1995}, which separates two classes using the hyperplane $\mathbf{w}^\top\mathbf{x} + b = 0$ that maximizes the \emph{margin}, meaning the distance to the nearest training points. Training an SVM solves the optimization problem
+\begin{equation}
+\min_{\mathbf{w},b,\xi}\; \tfrac{1}{2}\|\mathbf{w}\|^2 + C\sum_i \xi_i \quad \text{s.t. } y_i(\mathbf{w}^\top\phi(\mathbf{x}_i)+b) \geq 1-\xi_i,
+\end{equation}
+where the slack variables $\xi_i \geq 0$ allow some training points to cross the margin and the parameter $C$ controls how heavily those violations are penalized. Here, $\phi$ maps inputs into a higher-dimensional (richer) feature space. In practice $\phi$ is not computed explicitly. Because the SVM only relies on inner products, they can be replaced by a \emph{kernel}. This project uses the radial basis function (RBF) kernel
+\begin{equation}
+K(\mathbf{x},\mathbf{x}') = \exp\!\left(-\gamma\|\mathbf{x}-\mathbf{x}'\|^2\right),
+\end{equation}
+which scores two inputs as similar when they are close in Euclidean distance. Following scikit-learn's \texttt{gamma='scale'} convention, $\gamma = 1/(d\cdot\mathrm{Var}(X))$, where $d$ is the input dimension \cite{Pedregosa2011}. To extend this to multiple classes, one binary SVM is trained for every pair of identities and the classifiers vote. SVMs are a particularly natural choice here because they perform reliably even when the number of training examples is small relative to the number of features.
+
+The project began by also testing a \emph{multilayer perceptron} (MLP), which is more flexible than an SVM but has many more parameters and so usually needs more data. With only a few hundred stimuli, the SVM proved far more useful, and the MLP was set aside after the first stage (Section~\ref{sec:results}).
+
+\subsection{Cross-Validation and Data Leakage}
+
+This project uses \emph{leave-one-group-out cross-validation}: one group (for example, all images of one head orientation) is held out, the model trains on the rest, and the process repeats until every group has been the test set. \emph{Data leakage} occurs when information from the test set inadvertently reaches the model during training, artificially inflating the measured accuracy \cite{Kaufman2012}.
+
+\subsection{Representational Dissimilarity Matrices}
+
+Rather than describing a representation by its raw coordinates, a \emph{representational dissimilarity matrix} (RDM) characterizes a representation through the pairwise distances between stimuli \cite{Kriegeskorte2008}. Given population vectors $\mathbf{z}_1,\dots,\mathbf{z}_S$, the correlation-distance RDM is defined as
+\begin{equation}
+D_{ij} = 1 - \rho(\mathbf{z}_i, \mathbf{z}_j),
+\label{eq:rdm}
+\end{equation}
+where $\rho$ is the Pearson correlation across neurons. Intuitively, $D_{ij}$ approaches 0 when two stimuli evoke similar response patterns across the population, and nears 1 or exceeds it when the patterns are unrelated or inversely related. Two properties make the RDM useful for the purposes of this project: its dimensions are fixed at $S\times S$ regardless of the number of neurons $N$ recorded, and correlation distance is invariant to overall scaling, meaning a neuron that fires twice as much across all stimuli does not change the RDM. Because the matrix geometry depends only on the stimuli rather than the underlying units, we can directly compare distinct systems—such as different brain regions or model layers—using \emph{representational similarity analysis} (RSA), which correlates the upper triangles of each system's RDMs, typically with Spearman's rank correlation \cite{Kriegeskorte2008}.
+
+\subsection{Permutation Tests and the Bootstrap}
+
+A \emph{permutation test} asks how often an accuracy as high as the observed result would arise if the labels carried no information. By shuffling the labels many times and recomputing accuracy on each pass, we obtain a $p$-value—the fraction of shuffles that match or exceed the real result (at least $1/(M+1)$ for $M$ shuffles). The \emph{bootstrap} recomputes a statistic across many random resamples of the data; here, resampling neurons shows how sensitive a result is to the specific subset of cells recorded. 
+
+% =====================================================================
+\section{Prior Work}
+\label{sec:prior}
+
+\subsection{The Face Patch Hierarchy}
+
+This project builds on the discovery that face processing in macaques happens across a network of discrete, interconnected patches \cite{Tsao2006}. These patches form a functional hierarchy, shifting from view-specific coding in ML/MF to view-invariant identity coding in AM \cite{Freiwald2010}. \textcite{Conway2018} places this system within a broader account of the IT cortex, arguing that face patches are one instance of a canonical set of operations applied along the ventral visual pathway. Notably, \textcite{Freiwald2010} report that response properties within a given patch were ``highly similar'' across animals, leading them to present combined results. While that observation motivates my central question, their conclusion relied on comparing summary statistics rather than testing whether a model trained on one animal can actually decode neural activity in another.
+
+\subsection{Population Decoding of Face Patches}
+
+\textcite{Meyers2015} applied population decoding to these same recordings using the Neural Decoding Toolbox \cite{Meyers2013}. They showed that pose-invariant identity information increases from ML/MF to AL to AM while head-orientation information drops off, a progression they call ``intelligent information loss.'' To do this, they built \emph{pseudo-populations} by randomly sampling neurons from each patch's combined recorded population, training on a subset of trials and testing on the rest within a 300~ms window beginning 100~ms after stimulus onset. I adopt the same response window. Although pooling neurons across animals is standard practice, it bypasses the need for a decoder to generalize \emph{across} individuals, leaving the question of a shared neural code unresolved. \textcite{Chang2017} pushed this line of study further by showing that AM neurons encode faces along roughly linear ``face axes'' tied to physical shape and appearance. Using this framework, they could reconstruct the exact faces a monkey was viewing from the activity of just a few hundred face-patch neurons. Their axis model is a classic example of a useful model in Box's sense: a deliberately linear approximation of a nonlinear system that accurately predicts new data.
+
+\subsection{Cross-Individual Alignment of Neural Representations}
+
+The clearest precedent for cross-subject decoding comes from human neuroimaging. \textcite{Haxby2011} introduced \emph{hyperalignment}, which maps each person's fMRI voxel space into a shared model space via rotation. Once aligned, a classifier trained on other people's brains decoded a new subject's responses nearly as well as a classifier (model) trained on that subject's own data. More recently, \textcite{Bhattacharjee2025} used a similar \emph{shared response model} to align intracranial (ECoG) recordings from eight participants listening to the same podcast, boosting how well language-model features predicted neural activity. However, both methods rely on paired data: they require responses from \emph{every} subject to a shared training stimulus. RSA \cite{Kriegeskorte2008} avoids learning direct mapping altogether by comparing representations through their underlying distance structures.
+
+\subsection{Models as Partners to Animal Experiments}
+\label{sec:models-partners}
+
+Since their introduction in 1959, the Three Rs have served as the standard framework for humane animal research \cite{Russell1959}, and computational models now support all three principles. Full \emph{replacement} is furthest along in drug safety testing. For instance, the FDA's 2025 plan aims to reduce, refine, or replace animal testing for monoclonal antibodies and other drugs by using models that simulate how a drug distributes through the body \cite{FDA2025}. Similarly, the NIH announced it will no longer fund new initiatives focused exclusively on animal models of human disease, though it will continue supporting animal research where scientifically justified  \cite{NIH2025,NIH2025b}.
+
+In systems neuroscience, models are mostly used to \emph{reduce} and \emph{refine} rather than to replace animals entirely. Several labs have trained deep networks on visual cortex recordings and used them to guide subsequent experiments. \textcite{Bashivan2019} used a network model of macaque area V4 to synthesize images that pushed targeted neural sites beyond their natural firing rates, later confirming those predictions in live animals. \textcite{Ponce2019} let IT neurons guide a generative network toward synthetic images that drove them more strongly than any of the natural images they tested. \textcite{Walker2019} ran the same kind of ``inception loop'' in mouse V1. \textcite{Wang2025} went further, training a foundation model on recordings from many mice that could then be adapted into a ``digital twin'' of an individual animal with relatively little new data. In each case the model shortens the search that would otherwise be done with live recordings, which is a refinement of the experiment, but the model is trained on animal data and its predictions are checked against new animal data.
+
+Models also guide experimental design more directly. Tools like the NC3Rs Experimental Design Assistant help researchers optimize study parameters, such as sample size, before collecting any data \cite{PercieDuSert2017}. Reusing existing datasets is another key way to reduce animal use; \textcite{Meyers2015} extracted new insights from the same face-patch recordings used here, years after they were collected. While researchers remain divided on whether nonhuman primate research can ever be fully replaced \cite{Roelfsema2014,Bailey2016}, this project does not attempt to settle that debate. Instead, it offers a concrete test case for what a simple model built strictly from existing primate data can—and cannot—tell us.
+
+\subsection{Gap Addressed by This Project}
+
+Taken together, prior work establishes that AM carries view-invariant identity information, that it can be decoded from pooled neural populations, and that shared representational spaces can be found across human brains when paired data are available for alignment. To my knowledge, however, no study has tested whether a decoder trained on one macaque's \emph{single-neuron} face-patch activity can generalize to another macaque \emph{without using any data from the second animal during training}. Answering this question is a necessary component toward using models as partners to animal research: a model built from one group of animals can only stand in for another if their underlying neural codes are shared. This project combines the RDM framework from RSA with a supervised classifier to run that test, and seeks to explore what those findings mean for designing future recording experiments.
+
+% =====================================================================
+\section{Methods}
+\label{sec:methods}
+
+Figure~\ref{fig:pipeline} summarizes the pipeline. All analysis code is written in Python using NumPy, SciPy, and scikit-learn \cite{Pedregosa2011}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_pipeline.pdf}
+\caption{Cross-monkey decoding pipeline, shown for the \BtoL{} direction. The \LtoB{} direction swaps the roles.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Dataset}
+
+This analysis uses the Freiwald--Tsao face-views (FV) AM dataset \cite{Freiwald2010,Meyers2015}, distributed in raster format via the Neural Decoding Toolbox \cite{NDTDataset}. In these experiments, two male rhesus macaques, referred to in the data files as \emph{Bert} and \emph{Lupo}, were trained to fixate on a screen while images appeared for 200~ms, separated by 200~ms blank intervals \cite{Freiwald2010SOM}. Single neurons were recorded extracellularly with tungsten electrodes, with spikes stored at 1~ms resolution. The FV stimulus set consists of 200 photographs of 25 human individuals on a gray background across 8 head orientations: front, left and right three-quarter, left and right profile, up, down, and the back of the head.
+
+The dataset comprises 193 CSV files, with each file representing a single recorded AM neuron (134 from Bert and 59 from Lupo). Each row is one trial. Within each file, rows correspond to individual trials and contain metadata columns (monkey, region, stimulus ID, person, and orientation) followed by 800 one-millisecond spike bins. Each image was shown a median of four times per neuron for Bert and five for Lupo, with 94\% of neuron-stimulus pairs having at least three trials. Six neurons lack responses to between one and five stimuli; those entries are set to zero. Several files share identical trial sequences, which is consistent with neurons recorded at the same time on one electrode. Each file is herein treated as a separate neuron, as the dataset does.
+
+\subsection{Preprocessing}
+
+For every neuron and stimulus, the mean spike count was computed in the window from 100 to 400~ms after stimulus onset (Equation~\ref{eq:rate}), matching the approach used by \textcite{Meyers2015}. This window skips the initial 100~ms, before visual signals reach AM (the face-evoked field potential in AM peaks at roughly 145~ms \cite{Freiwald2010}), while capturing the sustained response that persists after the 200~ms image presentation. The result is two population matrices, $R_B \in \mathbb{R}^{200\times134}$ and $R_L \in \mathbb{R}^{200\times59}$, with rows in the same stimulus order.
+
+\subsection{Stage 1: Within-Monkey Decoding}
+
+Before attempting cross-animal transfer, I first verified that facial identity could be reliably decoded within each individual monkey. Analyzing each monkey separately, I standardized each neuron's firing rates (zero mean, unit variance, with statistics fitted on the training fold). As an initial comparison, I then trained two classifiers to predict the 25-way identity: an RBF SVM ($C=10$, \texttt{gamma='scale'}) and an MLP with hidden layers of 64 and 32 units (scikit-learn \texttt{MLPClassifier}, early stopping, at most 300 iterations). I used two evaluation schemes, both designed to test view invariance. In \emph{leave-one-orientation-out} (LOOO) cross-validation, the classifier is trained on 7 orientations (175 images) and tested on the 25 images of the held-out orientation. In \emph{view generalization}, the classifier is trained only on the three near-frontal views (front and both three-quarter views, 75 images) and tested on the other five (125 images). The MLP performed near chance in this stage (Section~\ref{sec:results}), so only the SVM was carried forward to the cross-monkey analyses.
+
+\subsection{Stage 2: Bridging Monkeys with RDMs}
+
+Because $R_B$ and $R_L$ have different numbers of columns, a classifier trained on one cannot simply be run on the other. I considered three ways around this before settling on RDMs. The first was to reduce each monkey's matrix to the same number of principal components, say 50. That fixes the shapes but not the meaning: Bert's first principal component has no reason to line up with Lupo's, so the axes still would not correspond. The second was to learn a linear map from one monkey's space to the other's, with ridge regression or hyperalignment \cite{Haxby2011}. That works, but learning the map requires paired responses from both animals, which puts Lupo's data into training and turns the question into a weaker one than zero-shot transfer. The third option, and the one I used, was the RDM \cite{Kriegeskorte2008}. Both monkeys saw the same 200 stimuli, so an RDM indexed by stimulus has the same shape and the same meaning for each animal, and nothing has to be learned to connect them.
+
+To build an RDM, I first z-score each neuron's column of $R$ across the 200 stimuli so that neurons with high baseline firing rates do not dominate. Applying Equation~\ref{eq:rdm} to the rows of the z-scored matrix then gives $D_B$ and $D_L$, each $200\times200$ (Figure~\ref{fig:rdms}). Each row works like a fingerprint for one stimulus: it records how differently the population responded to that image compared with each of the 200 images.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{fig_rdms.pdf}
+    \caption{RDMs for the two monkeys, with stimuli grouped by head orientation (25 identities per block, in the same order in every block). Faint diagonal stripes inside the off-diagonal blocks show that the same identity evokes similar population patterns across views. The back-of-head block (bottom right) is distinct in both animals.}
+    \label{fig:rdms}
+\end{figure}
+
+\subsection{Stage 3: Zero-Shot Cross-Monkey Transfer}
+
+In the \BtoL{} direction, I trained an RBF SVM ($C=10$, \texttt{gamma='scale'}) on the 200 rows of $D_B$ and their labels, then used it without any changes to label the 200 rows of $D_L$. The \LtoB{} direction swaps the two. There were two tasks:
+\begin{itemize}
+    \item \textbf{Identity:} 25 classes, all 200 stimuli, chance 4.0\%.
+    \item \textbf{Orientation:} 7 classes, chance 14.3\%. I left out the back-of-head views for two reasons. AM's view-invariant identity structure covers every orientation except the back of the head \cite{Freiwald2010}, and the back views form their own block in both monkeys' RDMs (Figure~\ref{fig:rdms}), which would make them an easy class. The RDMs are restricted to the remaining 175 rows and columns.
+\end{itemize}
+To test significance, I shuffled the test labels 1,000 times and re-scored the trained SVM's predictions against each shuffle.
+
+\subsection{Stage 4: A Stricter Transfer Test}
+\label{sec:strict-method}
+
+Stage 3 trains and tests on the \emph{same 200 stimuli}, just recorded in different brains. That is deliberate, since the question is whether two animals' responses to identical images line up. It also opens a back door. Row $i$ of any RDM has $D_{ii}=0$ at column $i$, so in \emph{both} monkeys the row for stimulus $i$ dips at position $i$. A classifier can partly match a test row to its training twin by where that dip falls, without using any shared geometry at all. This is a form of leakage: the model is recognizing which example it is looking at rather than what that example contains.
+
+To close the back door, I set up a stricter test that also requires generalizing to images the classifier has never seen:
+\begin{itemize}
+    \item \textbf{Strict identity (leave-one-view-out).} For each of the seven non-back views $v$, the SVM is trained on Bert's rows for the other six views, using only the columns for those 150 training stimuli, and then tested on Lupo's rows for view $v$, restricted to the same 150 columns. No test image appears in training, and the test images' own columns are gone, so the dip at $D_{ii}$ is not available.
+    \item \textbf{Strict orientation (leave-one-identity-out).} For each of the 25 identities, the classifier is trained on the other 24 identities' non-back stimuli and tested on the held-out identity's 7 views in the other monkey, again using only training-stimulus columns.
+\end{itemize}
+Accuracy is pooled across all held-out folds. I also ran \emph{within-monkey} versions of both tests, training and testing on the same animal while still holding out the view or identity, to get a ceiling for how well transfer could possibly do.
+
+\subsection{Stage 5: Neuron Dropping and Bootstrap Subsampling}
+
+Bert has more than twice as many recorded neurons as Lupo. That raised two questions: does a bigger population simply produce better RDMs, and how many neurons does it take to carry this information? A \emph{neuron-dropping curve} \cite{Meyers2015} addresses both. For $n \in \{1,2,3,5,8,13,20,30,\dots,134\}$, I drew $n$ of Bert's neurons at random, rebuilt $D_B$ from them, and measured \BtoL{} accuracy, repeating this 100 times per $n$ in the original analysis and 30 times per $n$ for the strict test. If the curve flattens early, a few neurons capture a low-dimensional code. If it is still climbing at the full population, the code is spread across many neurons. Separately, a \emph{bootstrap sub-sampling} analysis drew exactly 59 of Bert's neurons (matching Lupo) 500 times, or 100 times for the strict test, and ran transfer in both directions so the two animals could be compared at equal population size.
+
+% =====================================================================
+\section{Evaluation Metrics}
+\label{sec:metrics}
+
+The main metric is \textbf{classification accuracy} on the held-out monkey, reported next to chance (4.0\% for 25-way identity, 14.3\% for 7-way orientation) and as a multiple of chance. Every class has the same number of test examples (8 per identity, 25 per orientation), so accuracy here equals balanced accuracy and cannot be inflated by always guessing a common class.
+
+Accuracy on its own does not show that a result is real, so each transfer accuracy comes with a \textbf{permutation $p$-value}. With 1,000 shuffles, the smallest $p$ I can report is $p<0.001$. The \textbf{within-monkey ceiling} lets me express transfer as a fraction of what the test animal's own data can support. The \textbf{bootstrap mean, SD, and 95\% interval} at $n=59$ neurons checks whether the results depend on Bert's larger population. Finally, \textbf{Spearman's $\rho$} between the two RDMs measures geometric agreement without involving a classifier at all.
+
+I considered and set aside top-$k$ accuracy (\textcite{Meyers2015} report top-1, and I wanted comparable numbers), mutual information (more challenging for a general reader to interpret, and I sought to keep this project as accessible as possible), and regression metrics such as $R^2$, which, like hyperalignment, require training on the test animal.
+
+As for project goals, the minimum was a working pipeline that could decode identity above chance within a single monkey. A good outcome was significant cross-monkey transfer in at least one direction. The best case, which is what happened, was significant transfer in both directions and for both tasks, holding up under equal population sizes and after the leakage was removed. Since the paper also asks whether the model is \emph{useful}, I added an additional objective: turning the results into something a researcher planning a new recording could potentially use (Section~\ref{sec:planning}).
+
+% =====================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Within-Monkey Decoding}
+
+Within each animal, the SVM identified faces from views it had never been trained on, which confirms that AM's code is largely view-invariant. In leave-one-orientation-out cross-validation, mean accuracy was 86.0\% for Bert and 60.0\% for Lupo, against a chance level of 4\%. Leaving aside the back-of-head fold, accuracy on individual views ranged from 84\% to 100\% for Bert and from 48\% to 84\% for Lupo. The back of the head was the hardest view by far (36\% for Bert, 4\% for Lupo), which fits the finding that AM's invariance covers every view \emph{except} the back of the head \cite{Freiwald2010}. In the harder view-generalization test, trained on the three near-frontal views and tested on the other five, the SVM reached 61.6\% for Bert and 48.0\% for Lupo.
+
+The MLP was a different story. It stayed at or near chance in every test (12.0\% and 4.5\% in leave-one-orientation-out, 9.6\% and 3.2\% in view generalization), and I dropped it after this stage. I do not read this as evidence that neural networks cannot decode these data. The network had thousands of parameters and only 175 training examples for 25 classes, about seven per class. Its early-stopping rule also set aside 10\% of the training set for validation, which left less than one validation example per class. What the result did tell me was that, with this little data, a margin-based kernel method is the sensible default. Every mention of a model used for this project after this section pertains exclusively to the SVM.
+
+\subsection{Zero-Shot Cross-Monkey Transfer}
+
+Table~\ref{tbl:results} and Figure~\ref{fig:transfer} summarize the cross-monkey results. With the original RDM-row features, an SVM trained on Bert identified the specific face Lupo was looking at with 66.5\% accuracy (16.6$\times$ chance) and its head orientation with 62.9\% accuracy (4.4$\times$ chance). Going the other way, accuracy was 70.5\% and 70.9\%. All four results were significant ($p<0.001$): no shuffle came close, and the null distributions sat at chance (means of 4.0\% and 14.3\%).
+
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \begin{tabular}{l rr rr}
+        \toprule
+        & \multicolumn{2}{c}{\textbf{Identity} (4\%)} & \multicolumn{2}{c}{\textbf{Orientation} (14\%)} \\
+        \textbf{Condition} & B$\to$L & L$\to$B & B$\to$L & L$\to$B \\
+        \midrule
+        Original transfer      & 66.5 & 70.5 & 62.9 & 70.9 \\
+        Strict transfer        & 50.9 & 57.1 & 51.4 & 57.7 \\
+        Within-monkey ceiling$^\dagger$ & 74.3 & 84.0 & 62.3 & 77.1 \\
+        Strict / ceiling       & 0.68 & 0.68 & 0.83 & 0.75 \\
+        \midrule
+        Orig., Bert at 59 neurons & 57.0 & 53.6 & 57.2 & 65.9 \\
+        Strict, Bert at 59 neurons& 44.5 & 43.3 & 45.8 & 53.8 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Cross-monkey decoding accuracy (\%). Chance in parentheses. All transfer results $p<0.001$. $^\dagger$Strict within-monkey accuracy of the \emph{test} animal (Lupo for B$\to$L, Bert for L$\to$B). The 59-neuron rows are bootstrap means (SDs 3.5--6.4 points).}
+    \label{tbl:results}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{fig_transfer.pdf}
+    \caption{Cross-monkey accuracy with the original RDM features, under the strict test (no test images or their RDM columns in training), and the strict within-monkey ceiling of the test animal. Dashed gray lines mark chance.}
+    \label{fig:transfer}
+\end{figure}
+
+\paragraph{Leakage control.} I found the shortcut described in Section~\ref{sec:strict-method} while re-running the analysis in preparation for writing this paper: every RDM row has a zero at its own stimulus's column. To see how much that shortcut could explain by itself, I scrambled the stimulus order of Lupo's RDM, permuting rows and columns together. That breaks the alignment between Lupo's geometry and Bert's while leaving the zero diagonal where it was. \BtoL{} identity accuracy dropped to 15.2\% on average, with a maximum of 23\% across 200 scrambles. That is far below 66.5\%, but well above the 4\% chance level, so the diagonal by itself is worth roughly 11 points. The rest of the original accuracy comes from shared geometry working together with that cue.
+
+Under the strict test, where neither the test images nor their columns are used in training, transfer is still strong: 50.9\% (\BtoL) and 57.1\% (\LtoB) for identity, and 51.4\% and 57.7\% for orientation (Table~\ref{tbl:results}). For strict \BtoL{} identity, the permutation null averaged 4.0\%, and none of the 1,000 shuffles reached the observed accuracy ($p<0.001$). The same was true of the other three strict conditions, where the largest null values were 8\% for identity and 23\% for orientation. The strict test is harder than the original in a second way, too. It asks the decoder to recognize people from a \emph{viewpoint it has never seen}, in a \emph{brain it has never seen}. That it still reaches 68--83\% of the test animal's own within-monkey ceiling is, in my view, the most defensible result of the project.
+
+\paragraph{Direct geometric agreement.} Without any classifier involved, the upper triangles of Bert's and Lupo's RDMs are positively correlated: Spearman $\rho = 0.30$ across 19,900 stimulus pairs. A stimulus-permutation (Mantel) test put the largest null value at 0.026, giving $p<0.001$. Leaving out the back-of-head stimuli gives the same value ($\rho = 0.30$), so the agreement is not just the easy front-versus-back distinction. A correlation of 0.30 is modest. With only 4--5 trials per image, every RDM entry is noisy, and some of the disagreement between the animals is measurement noise rather than real individual difference. Without a noise ceiling, I cannot say how close 0.30 comes to the best this data could show.
+
+\subsection{How Many Neurons Does the Code Need?}
+
+Figure~\ref{fig:dropping} shows the neuron-dropping curves. With 1--5 neurons, identity transfer is at chance and orientation is only a little above it (about 21\% at most), so a handful of AM cells does not give a usable geometry. Accuracy climbs steeply between 8 and 40 neurons, and then the two tasks part ways. Orientation levels off at approximately 50 neurons (original: 56.0\% at 50, 61.7\% at 134). The 61.7\% differs from the 62.9\% in Table~\ref{tbl:results} because the neuron-dropping script removed back-view rows but kept back-view columns as features. However, identity continues to rise. In the original analysis it goes from 57.3\% at 59 neurons to 66.5\% at 134, and the strict curve goes from 45.7\% at 59 neurons to about 51\% by 100--134 neurons, where it starts to flatten. Seven coarse orientation categories can be separated in a low-dimensional space, while telling 25 people apart across views depends on a code spread over many neurons, more than the 134 recorded here fully sample. It also fits \textcite{Meyers2015}, who found that AM gives up orientation information in favor of identity information.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{fig_dropping.pdf}
+    \caption{\BtoL{} accuracy as a function of the number of Bert neurons used to build the training RDM. Bands: $\pm1$ SD over random draws of neurons (100 per point for the original analysis, 30 for the strict test). Dotted gray line: Lupo's population size (n = 59).}
+    \label{fig:dropping}
+\end{figure}
+
+\paragraph{Animals or numbers?} With full populations, \LtoB{} beat \BtoL{} on both tasks. That surprised me, since I expected the larger training population to transfer better. The bootstrap explains it. Once Bert is cut down to 59 neurons, the \LtoB{} advantage for identity disappears (original: 57.0\% vs.\ 53.6\%; strict: 44.5\% vs.\ 43.3\%). The asymmetry is mostly about population size, and its direction suggests that the quality of the \emph{test} RDM matters most: decoding is easier when the test animal's RDM comes from more neurons and is therefore less noisy. Orientation is the exception. There the \LtoB{} advantage survives at equal size and even grows a little (strict: 53.8\% vs.\ 45.8\%, an 8-point gap compared with 6 points at full size), which may reflect a real difference in how strongly each animal's recorded neurons are tuned to head orientation.
+
+\subsection{Using the Model to Plan Experiments}
+\label{sec:planning}
+
+The neuron-dropping curves can also be read as a planning tool. Each point answers a question an experimenter would otherwise have to settle with live recordings: \emph{if I could only record $n$ AM neurons, how well could I decode?}
+
+In terms of identity, about 50 neurons recover 80\% of the full-population transfer accuracy (54.0\% of 66.5\% in the original analysis, 43.8\% of 50.9\% in the strict one), and about 70 recover 90\%. The two analyses agree on these thresholds even though their absolute accuracies differ. For orientation, about 40 neurons are enough to reach 80\% in both analyses.
+
+For someone designing a new study of AM, these numbers suggest that roughly 50--70 well-isolated neurons per animal are enough to characterize identity coding at this level, and that recording many more gives diminishing returns for this kind of question. A study that only cares about head orientation could stop sooner. Combined with a lab's typical yield of neurons per session, that becomes an estimate of how many sessions, and so how much time with each animal, a study will need.
+
+These numbers come from two animals, one brain region, one stimulus set, and one decoding model, so they are a starting estimate and not a rule. Their value is that they replace a guess with a number someone can check, and getting them cost no additional animal time.
+
+% =====================================================================
+\section{Discussion: A Wrong but Useful Model}
+\label{sec:discussion}
+
+\subsection{How This Model Is Wrong}
+
+Box advised scientists to stay ``alert to what is importantly wrong'' \cite{Box1976}. In that spirit, Table~\ref{tbl:assumptions} lists the main simplifications in this model along with my judgment of whether each one matters for the question I asked.
+
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \begin{tabular}{p{0.42\linewidth} p{0.48\linewidth}}
+        \toprule
+        \textbf{Simplification} & \textbf{Does it matter here?} \\
+        \midrule
+        Spike counts summed over 100--400 ms; timing within the window ignored & Probably not for identity, which is well decoded from rates \cite{Meyers2015}, but it hides how the code changes over time. \\
+        Responses averaged over 4--5 trials & Adds noise to every RDM entry and likely lowers between-animal agreement. \\
+        Correlation distance on z-scored neurons & Removes firing-rate scale by design; a different distance could change the geometry. \\
+        RBF SVM as the readout & A convenient decoder, not a model of how downstream brain areas read AM. \\
+        Two animals, one region, one stimulus set & The most important limit: ``shared'' means shared between these two animals for these 200 images. \\
+        Same 200 images in training and testing & Created the positional shortcut; the strict test removes it. \\
+        \bottomrule
+    \end{tabular}
+    \caption{Main simplifications in the model and how much each one matters for the question of shared face codes.}
+    \label{tbl:assumptions}
+\end{table}
+
+The most instructive mistake was one I did not see coming. The original transfer numbers were inflated by the zero on each RDM's diagonal, a shortcut that only exists because the model's features are built from the stimulus set itself. It showed up only when I re-ran the analysis and asked what, besides shared geometry, could produce the result. That is exactly the kind of error Box's advice is meant to catch, and it is a good argument for sharing code and data, since anyone re-running the pipeline could have found the same problem.
+
+\subsection{Why It Is Still Useful}
+
+For all its simplifications, the model answered the question it was built for. A decoder trained on one macaque's AM transferred to another well above chance, even when it also had to generalize to faces or views it had never seen. The model produced planning numbers someone could use (Section~\ref{sec:planning}), and it caught a methodological pitfall before anyone built further work on top of it. All of this came from data recorded more than fifteen years ago, with no new animals, using a few hundred lines of Python that run on a laptop in minutes.
+
+The project's own history makes the same point on a small scale. The MLP was the more flexible of the two classifiers I started with, and it was useless on this small amount of data. A more realistic model still, such as a deep network trained to predict each neuron's spike train, would be less wrong in many ways, but it would need far more data than two animals can provide and would be much harder to inspect. For the question of whether two animals share a representational geometry, the simple model was the more useful one.
+
+\subsection{Can Models Like This Reduce or Replace Animal Experiments?}
+
+My answer, based on this project, is that models like this one can help with \emph{reduction} and \emph{refinement}, but they are not yet a \emph{replacement}.
+
+\paragraph{Reduction.} Reanalyzing existing recordings, as this project and \textcite{Meyers2015} both did, answers new questions without new animals. Cross-animal transfer bears on reduction more directly. If a model trained on one animal captures most of what a second animal's AM encodes, as these results suggest, then fewer animals may be needed to establish a population-level finding, and models pretrained on earlier animals could cut down the recording needed from new ones. \textcite{Wang2025} showed this pattern in mouse visual cortex.
+
+\paragraph{Refinement.} Analyses like the neuron-dropping curve and the equal-size bootstrap can be run before an experiment to decide how many neurons and sessions are needed, which controls to include, and which comparisons are likely to be confounded by population size. Building the leakage control into a study from the start, rather than discovering the problem afterward, is another refinement.
+
+\paragraph{Replacement.} This is where the model's limits show. Every number in this paper comes from recordings that required surgery, chronic implants, and months of training \cite{Freiwald2010SOM,Lanz2013}. The model says nothing about a brain region, stimulus set, or species it was not trained on, and checking whether its predictions hold for a third animal would mean recording from that animal. Regulators have accepted replacement where non-animal methods have been validated for a specific purpose \cite{FDA2025,NIH2025}, but nothing like that validation exists for questions like this one. In my opinion, models change which animal experiments are worth doing, and how big they need to be, more than they change whether those experiments are needed at all.
+
+\subsection{Limitations and Alternative Explanations}
+
+\begin{itemize}
+    \item \textbf{Two animals.} With $n=2$ monkeys, both male, both from breeding colonies, and both with similar laboratory experience of faces \cite{Freiwald2010SOM}, ``shared across individuals'' really means shared across \emph{these two}. Claims about the species would need more animals.
+    \item \textbf{Shared stimuli, shared history.} Both animals saw the identical image set and lived in similar environments, so shared geometry could partly reflect shared experience rather than an innate code. Some of the 25 people (one according to \textcite{Freiwald2010SOM}, four according to \textcite{Meyers2015}) were familiar to the animals.
+    \item \textbf{Low-level image similarity.} Some of the RDM structure, especially the orientation blocks, could come from low-level properties of the images, like silhouette and luminance, that any two visual systems would share. A stronger control would partial out an image-based (pixel or early-CNN) RDM.
+    \item \textbf{Hyperparameters.} I fixed $C=10$ and the response window in advance rather than tuning them. That avoids overfitting the evaluation, but it also means the reported accuracies are probably not the best possible.
+\end{itemize}
+
+% =====================================================================
+\section{Ethical Considerations}
+\label{sec:ethics}
+
+\paragraph{Animal research and data reuse.} The recordings I used required invasive procedures: surgically implanted head posts and recording chambers, fMRI-guided electrode placement, and months of behavioral training \cite{Freiwald2010SOM,Lanz2013,Kalwani2009}. The original work followed NIH and German animal-welfare regulations \cite{Freiwald2010SOM}, but the cost to the animals was very real. One of the strongest ethical arguments for this project is reuse. Getting new findings out of existing recordings contributes directly to \emph{Reduction} \cite{Russell1959}. That argument only holds if the data are openly available and if secondary analyses are careful enough to trust. It is part of why reporting the leakage control issue and the less impressive results following that catch are so important. An overstated result from reused data wastes the animals' contribution just as surely as an unnecessary experiment would.
+
+\paragraph{Cross-subject decoding and neural privacy.} The engineering motivation behind this work, decoders that transfer between brains, carries its own risk. If neural codes are similar enough that a model trained on one person can read out what another person is seeing, then neural data are more revealing, and less individually protected, than we might assume. \textcite{Yuste2017} and \textcite{Ienca2017} argue that neural data deserve special protection, including rights to mental privacy and cognitive liberty. My results concern face perception in two monkeys and are a long way from any human application. Still, the research points in a direction that matters for those debates, and ``calibration-free'' decoding is not ethically neutral.
+
+\paragraph{Faces and consent.} The FV images are photographs of 25 real people, distributed as part of a research dataset, and are stripped of any identifying information such as names. The original papers do not document consent for redistribution, so I do not republish the images in this paper or in the code repository, and I point readers to the original distribution instead.
+
+\paragraph{Overclaiming.} The poster version of this project described the results as evidence of a ``universal organizing principle in primate high-level visual cortex.'' While catchy, with two animals, the more prudent phrasing in this paper, ``substantially shared geometry between two individuals,'' is more realistic. Results regarding the brain turn into headlines easily, and stating the limitations is worthwhile. The same is true of models: overselling one could lead policy to drop animal data before the model has been validated.
+
+% =====================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+This project tested an assumption that studies of the face-patch system often make without checking it: that different monkeys encode faces the same way. Representing each animal's population code as an RDM let an SVM trained on one macaque decode face identity and head orientation in another without retraining. After removing a self-similarity shortcut, transfer stayed at 51--58\%, or 68--83\% of the test animal's own ceiling.
+
+The model is wrong in a number of ways, and I have attempted to state which of them matter. It was also useful. The model answered the posited question without any new animals, produced numbers that can inform the design of future recordings, and exposed a pitfall before anyone built on it. In that sense, models like this one can already help reduce and refine animal research, while replacing it remains a goal that is far outside the scope of this project.
+
+There are several natural next steps: (1) extending the analysis to ML/MF and AL, which were recorded with the same FV images in the original study but are not in the public FV files, to see whether cross-monkey agreement increases along the hierarchy the way view invariance does; (2) adding a pixel- or CNN-based RDM as a co-variate to separate shared neural geometry from shared image statistics; (3) computing split-half noise ceilings; (4) comparing zero-shot RDM transfer with alignment methods that use a small amount of paired data \cite{Haxby2011}, to measure how much a small amount of recording from a new animal buys; and (5) testing the planning numbers prospectively, by using this model to predict how many neurons a new AM study needs and comparing that prediction with what the study finds. More broadly, the RDM bridge is a simple, general way to compare any two systems that respond to the same inputs, whether that is two brains, a brain and a deep network, or, going back to where this project started, a population of fungal specimens.
+
+\section*{Use of AI Tools}
+I used Claude (Anthropic) \cite{Claude2026} throughout this project as a research and writing assistant. It helped me find and summarize literature, reason through analysis choices, write and debug the Python code, and draft and edit portions of this paper. I directed the project, made the methodological decisions, went over every line of code, checked every reported result against the code output, and revised all text. I am responsible for any errors.
+
+\printbibliography
+
+% =====================================================================
+\appendix
+\clearpage
+
+\section{Replication Instructions}
+\label{app:replication}
+
+\paragraph{Requirements.} Python 3.13 on macOS, Linux, or Windows, with \texttt{numpy}, \texttt{scipy}, \texttt{scikit-learn}, and \texttt{matplotlib}. Exact versions are pinned in \texttt{requirements.txt} in the repository, so (hopefully!) the results reproduce to the decimal. No GPU is needed. The full pipeline runs in about three minutes on a laptop, needs about 400~MB of disk space for the data, and uses under 200~MB of memory.
+
+\paragraph{Steps.}
+\begin{enumerate}
+    \item Clone the repository with \texttt{git clone}:\\ \url{https://github.com/JMadison-Oxy/monkey-see-monkey-decode}.
+    \item Create an environment and install dependencies: \texttt{python3 -m venv .venv}, activate it, then \texttt{pip install -r requirements.txt}.
+    \item Download the Freiwald--Tsao Face Views AM dataset in raster (CSV) format from the Neural Decoding Toolbox website \cite{NDTDataset}. Place the 193 \texttt{raster\_data\_*\_am\_site*.csv} files in \path{data/Freiwald_Tsao_faceviews_AM_data_csv/}. The repository's \texttt{data/README.md} describes the file format. The data and face images are not redistributed in the repository.
+    \item Run \texttt{./run\_all.sh}, which runs every stage in order and writes all results and figures to \texttt{results/}. Each script can also be run on its own; every script accepts \texttt{--data <path>} and \texttt{--out <path>}.
+\end{enumerate}
+Random seeds are fixed in every script, including the seeds used for the original analyses (\texttt{default\_rng(0)} for the 59-neuron bootstrap and \texttt{default\_rng(42)} elsewhere). The repository's \texttt{results/} folder contains the exact output files behind every number in this paper, and a fresh run reproduces them byte for byte. Neuron-dropping points with only one or two neurons can differ slightly across library versions, because the correlation distance is undefined for a single neuron.
+
+\section{Code Architecture Overview}
+\label{app:code}
+
+The code is organized as a small shared library plus one script per analysis stage. Every stage starts from the same cached population matrices, does one job, and writes one JSON file, so a new analysis (for example, a different classifier or brain region) can reuse the loading and RDM code without touching anything else. Figure~\ref{fig:dataflow} shows the data flow.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.72\textwidth]{fig_dataflow.pdf}
+\caption{Data flow through the repository. Gray boxes are data; white boxes are scripts.}
+\label{fig:dataflow}
+\end{figure*}
+
+\begin{itemize}
+    \item \textbf{\texttt{load\_data.py}} reads every CSV, sums each trial's spikes in the response window, averages trials per (neuron, stimulus), and returns $R_B$ ($200\times134$), $R_L$ ($200\times59$), and the person and orientation labels, indexed by stimulus ID 1--200. Missing stimuli are filled with 0. The results are cached as \texttt{pop\_cross.npz} and \texttt{pop\_within.npz}, so later stages do not have to re-parse 340~MB of CSV. The two caches differ by one millisecond bin in the response window, a difference inherited from the original scripts and kept so that every number reproduces exactly.
+    \item \textbf{\texttt{rdm.py}} z-scores each neuron across stimuli and returns the $200\times200$ correlation-distance RDM, with NaNs (possible when a neuron has zero variance) set to 0.
+    \item \textbf{\texttt{within\_monkey.py}} (formerly \texttt{fci\_full\_pipeline.py}) runs Stage 1, including the early SVM-versus-MLP comparison. The MLP code is kept as a record of that experiment, but no later stage uses it.
+    \item \textbf{\texttt{cross\_monkey\_svm.py}} runs Stage 3 transfer in both directions with permutation tests, plus the 59-neuron bootstrap and the direct RDM correlation between monkeys.
+    \item \textbf{\texttt{strict\_transfer.py}} runs the Stage 4 leave-one-view-out and leave-one-identity-out tests, their within-monkey ceilings and permutation tests, the strict 59-neuron bootstrap, and the shortcut controls (stimulus scrambling and diagonal masking).
+    \item \textbf{\texttt{neuron\_dropping.py}} computes both neuron-dropping curves (\texttt{--mode original} or \texttt{--mode strict}).
+    \item \textbf{\texttt{make\_figures.py}} draws Figures~\ref{fig:rdms}--\ref{fig:dropping} from the saved results, so figures can be restyled without rerunning any analysis.
+    \item \textbf{\texttt{run\_all.sh}} runs every step in order.
+\end{itemize}
+
+All results are JSON files that record accuracies as fractions, with permutation $p$-values and null-distribution summaries or bootstrap means, standard deviations, and 95\% intervals. Extensions stay local: a new classifier replaces one small function in each stage, a new distance measure is a one-line change in \texttt{rdm.py}, a new response window is one entry in \texttt{load\_data.py}, and another brain region or animal needs only a different file pattern there. The repository's \texttt{README.md} gives the same overview in more detail, including the format of every file passed between components.
+
+\end{document}
